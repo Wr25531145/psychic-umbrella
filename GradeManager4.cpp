@@ -779,30 +779,3 @@ void adminMenu() {
         else if (c == 8) changeMyPassword();
     }
 }
-int main() {
-#ifdef _WIN32
-    SetConsoleOutputCP(CP_UTF8);
-    SetConsoleCP(CP_UTF8);
-#endif
-    loadData();
-    if (accountCount == 0) {
-        initData();
-        saveData();
-    }
-    cout << "=== 学生成绩管理系统（入门版）===\n"
-         << "管理员：admin / Admin@123\n"
-         << "教师：teacher01 / Teacher@123\n";
-    while (true) {
-        cout << "\n1. 教师登录\n2. 管理员登录\n0. 退出系统\n";
-        int c = readInt("请选择：", 0, 2);
-        if (c == 0) break;
-        if (c == 1) {
-            if (login(1)) teacherMenu();
-        } else {
-            if (login(2)) adminMenu();
-        }
-    }
-    saveData();
-    cout << "已退出，数据已保存。\n";
-    return 0;
-}
