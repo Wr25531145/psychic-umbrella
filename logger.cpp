@@ -10,9 +10,16 @@
 std::string getCurrentTime() {
     time_t now = time(nullptr);
     char buf[64];
+#ifdef _WIN32
+    tm t;
+    localtime_s(&t, &now);
+    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &t);
+#else
     strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", localtime(&now));
+#endif
     return std::string(buf);
 }
+
 
 // 追加登录记录：账号|时间
 void writeLoginLog(const std::string& account) {

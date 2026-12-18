@@ -18,7 +18,8 @@ struct User {
     std::string className;   // 班级
     std::string phone;       // 联系方式
     int failCount;           // 连续输错密码次数（满 5 次锁定）
-    int locked;              // 0=正常 1=锁定
+    int locked;              // 0=正常 1=锁定（连续 5 次密码错误造成）
+    int disabled;            // 0=正常 1=已禁用（管理员禁用，禁止登录）
 };
 
 struct Score {

@@ -10,6 +10,7 @@ void showSelfInfo(const User& user);                                    // 显�
 bool changeSelfPassword(User& user, const std::string& oldPwd, const std::string& newPwd); // 改密码
 void showLoginRecord(const std::string& account);                       // 登录记录
 bool isAdmin(const User& user);                                         // 是否管理员
+bool isStrongPassword(const std::string& pwd, std::string& reason);    // 密码强弱校验（reason 返回原因）
 
 // —— 学生专属功能 ——
 void studentQueryScores(const User& user);   // 查个人成绩

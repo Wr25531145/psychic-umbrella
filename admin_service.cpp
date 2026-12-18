@@ -6,9 +6,12 @@
 #include "role.h"
 #include "logger.h"
 #include "common.h"
+#include "user_service.h"   // isStrongPassword
 #include <fstream>
 #include <iostream>
 #include <algorithm>
+#include <random>
+#include <ctime>
 
 // ===== 一、账号管理 =====
 
@@ -29,7 +32,12 @@ void adminAddAccount() {
     std::string acc, pwd, name, idNum, cls, gender, grade, phone;
     int r;
     std::cout << "账号："; std::cin >> acc;
-    std::cout << "初始密码："; std::cin >> pwd;
+    std::cout << "初始密码（8~20 位，含大写/小写/数字/特殊字符中至少三类）："; std::cin >> pwd;
+    std::string reason;
+    if (!isStrongPassword(pwd, reason)) {
+        std::cout << "初始密码不符合安全要求：" << reason << "\n";
+        return;
+    }
     std::cout << "角色（1=学生 2=教师）："; std::cin >> r;
     Role role = (r == 1) ? Role::student : Role::teacher;
     std::cout << "姓名："; std::cin >> name;
@@ -43,7 +51,7 @@ void adminAddAccount() {
     if (findUserByAccount(users, acc) != -1) {
         std::cout << "账号已存在\n"; return;
     }
-    users.push_back({ acc, pwd, role, name, idNum, gender, grade, cls, phone, 0, 0 });
+    users.push_back({ acc, pwd, role, name, idNum, gender, grade, cls, phone, 0, 0, 0 });
     saveUsers(users);
     std::cout << "新增成功\n";
 }
@@ -62,7 +70,12 @@ void adminDeleteAccount() {
 void adminResetPassword() {
     std::string acc, newPwd;
     std::cout << "账号："; std::cin >> acc;
-    std::cout << "新密码："; std::cin >> newPwd;
+    std::cout << "新密码（8~20 位，含大写/小写/数字/特殊字符中至少三类）："; std::cin >> newPwd;
+    std::string reason;
+    if (!isStrongPassword(newPwd, reason)) {
+        std::cout << "新密码不符合安全要求：" << reason << "\n";
+        return;
+    }
     auto users = loadUsers();
     int idx = findUserByAccount(users, acc);
     if (idx == -1) { std::cout << "账号不存在\n"; return; }
@@ -127,9 +140,102 @@ void adminAddStudent() {
     std::string cls = classes[ci - 1];
 
     std::string pwd = "Student@123";
-    users.push_back({ id, pwd, Role::student, name, id, gender, grade, cls, phone, 0, 0 });
+    users.push_back({ id, pwd, Role::student, name, id, gender, grade, cls, phone, 0, 0, 0 });
     saveUsers(users);
     std::cout << "新增成功，默认初始密码：" << pwd << "\n";
+}
+
+// 禁用/启用账号：禁用后 auth.cpp 的 login() 会直接拒绝登录
+void adminDisableAccount() {
+    auto users = loadUsers();
+    printTitle("禁用 / 启用账号");
+    std::cout << "账号             姓名        角色    状态\n";
+    for (const auto& u : users) {
+        std::cout << u.account << "  " << u.name << "  " << roleToString(u.role) << "  "
+            << (u.disabled ? "已禁用" : "正常") << "\n";
+    }
+
+    std::string acc;
+    std::cout << "\n输入要禁用/启用的账号（0 取消）："; std::cin >> acc;
+    if (acc == "0") return;
+
+    int idx = findUserByAccount(users, acc);
+    if (idx == -1) { std::cout << "账号不存在\n"; return; }
+    if (acc == "admin") { std::cout << "内置管理员 admin 不允许禁用\n"; return; }
+
+    if (users[idx].disabled) {
+        users[idx].disabled = 0;
+        saveUsers(users);
+        std::cout << "已启用账号 " << acc << "\n";
+    }
+    else {
+        users[idx].disabled = 1;
+        users[idx].locked = 0;
+        users[idx].failCount = 0;
+        saveUsers(users);
+        std::cout << "已禁用账号 " << acc << "（该账号现在无法登录）\n";
+    }
+}
+
+// 生成随机强密码：12 位，包含大写、小写、数字、特殊字符各至少一个
+static std::string generateStrongPassword(std::mt19937& rng) {
+    const std::string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const std::string lower = "abcdefghijkmnpqrstuvwxyz";
+    const std::string digits = "23456789";
+    const std::string special = "@#$%&*!";
+    const std::string all = upper + lower + digits + special;
+
+    std::string pwd;
+    pwd += upper[rng() % upper.size()];
+    pwd += lower[rng() % lower.size()];
+    pwd += digits[rng() % digits.size()];
+    pwd += special[rng() % special.size()];
+    for (int i = 0; i < 8; i++) pwd += all[rng() % all.size()];
+    std::shuffle(pwd.begin(), pwd.end(), rng);
+    return pwd;
+}
+
+// 批量生成随机初始密码，并把 账号|姓名|角色|初始密码 写入 initial_passwords.txt
+void adminGenerateInitialPasswords() {
+    printTitle("生成初始密码清单");
+    std::cout << "为哪类账号重置为随机初始密码？\n"
+        << "  1. 全部学生\n"
+        << "  2. 全部教师\n"
+        << "  3. 全部非管理员账号\n"
+        << "请选择（0 取消）：";
+    int scope = readInt(0, 3);
+    if (scope == 0) return;
+
+    auto users = loadUsers();
+    std::ofstream f("initial_passwords.txt");
+    if (!f.is_open()) { std::cout << "无法写入 initial_passwords.txt\n"; return; }
+
+    std::mt19937 rng((unsigned)std::time(nullptr));
+    f << "账号|姓名|角色|初始密码\n";
+    int count = 0;
+    for (auto& u : users) {
+        bool match = false;
+        if (scope == 1) match = (u.role == Role::student);
+        else if (scope == 2) match = (u.role == Role::teacher);
+        else match = (u.role != Role::admin);
+        if (!match) continue;
+
+        std::string pwd = generateStrongPassword(rng);
+        u.password = pwd;
+        u.failCount = 0;
+        u.locked = 0;
+        f << u.account << "|" << u.name << "|" << roleToString(u.role) << "|" << pwd << "\n";
+        count++;
+    }
+    f.close();
+    saveUsers(users);
+
+    if (count == 0) {
+        std::cout << "没有符合条件的账号\n";
+        return;
+    }
+    std::cout << "已为 " << count << " 个账号生成随机初始密码（同时解除锁定/清零错误次数）\n"
+        << "密码清单已写入 initial_passwords.txt\n";
 }
 
 // 删除学生：连带删除其成绩

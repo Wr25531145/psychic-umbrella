@@ -5,11 +5,14 @@
 #include "storage.h"
 #include "logger.h"
 #include "common.h"
+#include "batch_service.h"
+#include "notification.h"
 #include <iostream>
 #include <iomanip>
 #include <fstream>
 #include <vector>
 #include <algorithm>
+#include <utility>
 
 // 读取 0~100 的成绩，输错会提示重输
 static int readScoreRange() {
@@ -80,7 +83,7 @@ void teacherQueryStudent(const User& teacher) {
     if (!found) std::cout << "无匹配学生\n";
 }
 
-// 3. 编辑本班学生信息（只改姓名和联系方式，回车表示不改）
+// 3. 编辑本班学生信息（改姓名、性别、联系方式，回车表示不改）
 void teacherEditStudent(const User& teacher) {
     std::string id;
     std::cout << "输入要修改的学生学号："; std::cin >> id;
@@ -100,6 +103,9 @@ void teacherEditStudent(const User& teacher) {
     std::cin.ignore();                  // 吃掉上次输入留下的换行
     std::getline(std::cin, input);      // getline 才能读带空格的姓名
     if (!input.empty()) u.name = input;
+    std::cout << "新性别（直接回车不变）：";
+    std::getline(std::cin, input);
+    if (!input.empty()) u.gender = input;
     std::cout << "新联系方式（直接回车不变）：";
     std::getline(std::cin, input);
     if (!input.empty()) u.phone = input;
@@ -123,6 +129,7 @@ void teacherInputScores(const User& teacher) {
     auto users = loadUsers();
     auto scores = loadScores();
 
+    std::vector<std::pair<std::string, int>> changed;   // 成绩有变化的学生，稍后发消息通知
     for (const auto& u : users) {
         if (u.role != Role::student || u.className != teacher.className) continue;
         int oldVal = findScore(scores, u.idNum, subject);
@@ -141,8 +148,10 @@ void teacherInputScores(const User& teacher) {
             }
         }
         if (!found) scores.push_back({ u.idNum, subject, v });
+        if (oldVal != v) changed.push_back({ u.idNum, v });   // 只通知真正有变化的
     }
     saveScores(scores);
+    for (const auto& c : changed) notifyScoreUpdated(c.first, subject, c.second);
     writeOperationLog(teacher, "录入成绩：" + subject);
     std::cout << "录入完成\n";
 }
@@ -166,9 +175,11 @@ void teacherModifyScore(const User& teacher) {
     for (auto& s : scores) {
         if (s.studentId == id && s.subject == sub) {
             std::cout << "新成绩（0~100）：";
-            s.value = readScoreRange();
+            int newVal = readScoreRange();
+            s.value = newVal;
             saveScores(scores);
             writeOperationLog(teacher, "修改成绩：" + id + "-" + sub);
+            notifyScoreUpdated(id, sub, newVal);   // 给学生发"成绩已更新"通知
             std::cout << "修改成功\n";
             return;
         }
@@ -176,10 +187,14 @@ void teacherModifyScore(const User& teacher) {
     std::cout << "该科无成绩记录\n";
 }
 
-// 6. 班级总分排名（降序）
+// 6. 班级总分排名（降序 / 升序可选）
 void teacherShowRank(const User& teacher) {
     auto users = loadUsers();
     auto scores = loadScores();
+
+    std::cout << "排序方式（1=降序 2=升序）：";
+    int order = readInt(1, 2);
+    bool ascending = (order == 2);
 
     struct Item { std::string id, name; int total; double avg; };
     std::vector<Item> items;
@@ -191,9 +206,11 @@ void teacherShowRank(const User& teacher) {
         items.push_back({ u.idNum, u.name, total, avg });
     }
     std::sort(items.begin(), items.end(),
-        [](const Item& a, const Item& b) { return a.total > b.total; });
+        [ascending](const Item& a, const Item& b) {
+            return ascending ? a.total < b.total : a.total > b.total;
+        });
 
-    std::cout << "\n===== 班级总分排名（降序）=====\n";
+    std::cout << "\n===== 班级总分排名（" << (ascending ? "升序" : "降序") << "）=====\n";
     for (int i = 0; i < (int)items.size(); i++)
         std::cout << "  " << i + 1 << ". " << items[i].id << "  " << items[i].name
         << "  总分：" << items[i].total << "  平均："
@@ -262,33 +279,42 @@ void teacherClassStats(const User& teacher) {
 }
 
 // 9. 导出本班成绩单（文件名用老师编号，避免中文文件名打不开）
+//    具体写文件逻辑在 batch_service.cpp 的 writeClassScoreReport，和批量导出共用
 void teacherExportClass(const User& teacher) {
-    auto users = loadUsers();
-    auto scores = loadScores();
-    auto subjects = loadSubjects();
-
     std::string fileName = "class_report_" +
         (teacher.idNum.empty() ? "teacher" : teacher.idNum) + ".txt";
-    std::ofstream f(fileName);
-    if (!f.is_open()) { std::cout << "导出失败\n"; return; }
-
-    f << "学号 姓名 ";
-    for (const auto& s : subjects) f << s << " ";
-    f << "总分 平均分\n";
-
-    for (const auto& u : users) {
-        if (u.role != Role::student || u.className != teacher.className) continue;
-        f << u.idNum << " " << u.name << " ";
-        int total = 0, cnt = 0;
-        double avg = 0;
-        for (const auto& sub : subjects) {
-            int v = findScore(scores, u.idNum, sub);
-            f << (v == -1 ? 0 : v) << " ";
-        }
-        calcTotalAvg(scores, u.idNum, total, avg, cnt);
-        f << total << " " << std::fixed << std::setprecision(2) << avg << "\n";
+    if (!writeClassScoreReport(teacher.className, fileName)) {
+        std::cout << "导出失败\n";
+        return;
     }
-    f.close();
     writeOperationLog(teacher, "导出班级成绩单");
+    std::cout << "已导出到 " << fileName << "\n";
+}
+
+// 10. 导出本班排名表（可选降序/升序）
+void teacherExportRank(const User& teacher) {
+    std::cout << "排序方式（1=降序 2=升序）：";
+    int order = readInt(1, 2);
+    bool ascending = (order == 2);
+
+    std::string fileName = "class_rank_" +
+        (teacher.idNum.empty() ? "teacher" : teacher.idNum) + ".txt";
+    if (!writeClassRankReport(teacher.className, fileName, ascending)) {
+        std::cout << "导出失败\n";
+        return;
+    }
+    writeOperationLog(teacher, "导出班级排名表");
+    std::cout << "已导出到 " << fileName << "\n";
+}
+
+// 11. 导出本班统计表（每科平均分/最高/最低/及格率）
+void teacherExportStats(const User& teacher) {
+    std::string fileName = "class_stats_" +
+        (teacher.idNum.empty() ? "teacher" : teacher.idNum) + ".txt";
+    if (!writeClassStatsReport(teacher.className, fileName)) {
+        std::cout << "导出失败\n";
+        return;
+    }
+    writeOperationLog(teacher, "导出班级统计表");
     std::cout << "已导出到 " << fileName << "\n";
 }

@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <iomanip>
+#include <cctype>
 
 // ===== 通用功能 =====
 
@@ -23,11 +24,35 @@ void showSelfInfo(const User& user) {
         << "联系方式：" << user.phone << "\n";
 }
 
+// 密码强弱校验：长度 8~20 位，且大写字母 / 小写字母 / 数字 / 特殊字符 四类中至少包含三类
+// 通过返回 true；不通过返回 false，并在 reason 中写明原因
+bool isStrongPassword(const std::string& pwd, std::string& reason) {
+    if (pwd.size() < 8) { reason = "长度至少 8 位"; return false; }
+    if (pwd.size() > 20) { reason = "长度不能超过 20 位"; return false; }
+
+    bool hasUpper = false, hasLower = false, hasDigit = false, hasSpecial = false;
+    for (char c : pwd) {
+        unsigned char uc = (unsigned char)c;
+        if (std::isspace(uc)) { reason = "不能包含空格"; return false; }
+        if (c >= 'A' && c <= 'Z') hasUpper = true;
+        else if (c >= 'a' && c <= 'z') hasLower = true;
+        else if (c >= '0' && c <= '9') hasDigit = true;
+        else hasSpecial = true;   // 其余可打印字符视为特殊字符
+    }
+    int kinds = (hasUpper ? 1 : 0) + (hasLower ? 1 : 0) + (hasDigit ? 1 : 0) + (hasSpecial ? 1 : 0);
+    if (kinds < 3) {
+        reason = "需包含大写字母、小写字母、数字、特殊字符中的至少三类";
+        return false;
+    }
+    return true;
+}
+
 // 改密码：同时改内存里的 user 和文件里的记录
 bool changeSelfPassword(User& user, const std::string& oldPwd, const std::string& newPwd) {
     if (user.password != oldPwd) return false;
-    if (newPwd.size() < 6) {
-        std::cout << "新密码长度不足 6 位。\n";
+    std::string reason;
+    if (!isStrongPassword(newPwd, reason)) {
+        std::cout << "新密码不符合安全要求：" << reason << "\n";
         return false;
     }
     user.password = newPwd;
@@ -44,6 +69,9 @@ void showLoginRecord(const std::string& account) {
 }
 
 bool isAdmin(const User& user) {
+    // 演示账号：角色虽是 admin（能看到管理员菜单），但这里故意拦下，
+    // 用来现场展示 menu.cpp 里那行"权限不足"的拦截效果。
+    if (user.account == "guest") return false;
     return user.role == Role::admin;
 }
 

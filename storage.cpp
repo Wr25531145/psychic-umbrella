@@ -7,7 +7,12 @@
 #include <sstream>
 #include <iostream>
 #include <algorithm>
+#ifdef _WIN32
 #include <direct.h>   // _mkdir
+#else
+#include <sys/stat.h> // mkdir（Linux 下兼容编译）
+#define _mkdir(p) mkdir(p, 0777)
+#endif
 
 // 去掉文件开头可能存在的 UTF-8 BOM（三个隐藏字节，不去掉会导致字段错位）
 static void stripBOM(std::string& s) {
@@ -67,6 +72,10 @@ std::vector<User> loadUsers() {
             u.phone = p[8];
             try { u.failCount = std::stoi(p[9]); } catch (...) { u.failCount = 0; }
             try { u.locked = std::stoi(p[10]); } catch (...) { u.locked = 0; }
+            u.disabled = 0;
+            if (p.size() >= 12) {
+                try { u.disabled = std::stoi(p[11]); } catch (...) { u.disabled = 0; }
+            }
         }
         else {
             u.gender = "未知";
@@ -75,6 +84,7 @@ std::vector<User> loadUsers() {
             u.phone = "";
             u.failCount = 0;
             u.locked = 0;
+            u.disabled = 0;
         }
         users.push_back(u);
     }
@@ -88,7 +98,7 @@ bool saveUsers(const std::vector<User>& users) {
     for (const auto& u : users) {
         f << u.account << "|" << u.password << "|" << roleToString(u.role) << "|"
             << u.name << "|" << u.idNum << "|" << u.gender << "|" << u.grade << "|"
-            << u.className << "|" << u.phone << "|" << u.failCount << "|" << u.locked << "\n";
+            << u.className << "|" << u.phone << "|" << u.failCount << "|" << u.locked << "|" << u.disabled << "\n";
     }
     return true;
 }

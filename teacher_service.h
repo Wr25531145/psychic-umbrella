@@ -15,5 +15,7 @@ void teacherShowRank(const User& teacher);           // 班级排名
 void teacherShowDistribution(const User& teacher);   // 分数段可视化
 void teacherClassStats(const User& teacher);         // 班级统计
 void teacherExportClass(const User& teacher);        // 导出班级成绩单
+void teacherExportRank(const User& teacher);         // 导出班级排名表（可选升序/降序）
+void teacherExportStats(const User& teacher);        // 导出班级统计表
 
 #endif

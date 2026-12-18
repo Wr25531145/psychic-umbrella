@@ -27,7 +27,8 @@ int main() {
         << "\n==== 演示账号（登录时直接抄写）====\n"
         << "  管理员：admin   / admin123\n"
         << "  老  师：teacher / teacher123\n"
-        << "  学  生：student / Student@123\n";
+        << "  学  生：student / Student@123\n"
+        << "  访  客：guest   / guest123（演示权限拦截）\n";
 
     while (true) {
         std::cout << "\n==== 主菜单 ====\n"

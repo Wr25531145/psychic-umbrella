@@ -14,6 +14,10 @@ bool login(const std::string& account, const std::string& password, User& result
     if (idx == -1) { std::cout << "账号不存在。\n"; return false; }
 
     User& u = users[idx];
+    if (u.disabled == 1) {
+        std::cout << "账号已被管理员禁用，请联系管理员。\n";
+        return false;
+    }
     if (u.locked == 1) {
         std::cout << "账号已锁定，请联系管理员解锁。\n";
         return false;
