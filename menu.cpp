@@ -1,11 +1,16 @@
+// menu.cpp —— 菜单显示与分发：showMenu 负责显示，menuLoop 接收选择并 switch 分发
+// 菜单本身不含业务逻辑，真正的功能在三个 service 里；三种角色的改密码复用一个函数
+
 #include "menu.h"
 #include "role.h"
 #include "user_service.h"
 #include "teacher_service.h"
 #include "admin_service.h"
 #include "logger.h"
+#include "common.h"
 #include <iostream>
 
+// 显示当前角色对应的菜单
 void showMenu(const User& u) {
     if (u.role == Role::student) {
         std::cout << "\n==== 学生菜单 ====\n"
@@ -51,27 +56,24 @@ void showMenu(const User& u) {
     }
 }
 
-// 安全读整数
-static int readInt(int low, int high) {
-    int x;
-    while (true) {
-        std::cin >> x;
-        if (std::cin.fail()) {
-            std::cin.clear();
-            std::string junk; std::cin >> junk;
-            std::cout << "请输入数字：";
-            continue;
-        }
-        if (x >= low && x <= high) return x;
-        std::cout << "请输入 " << low << " ~ " << high << " 之间的数：";
-    }
+// 三种角色通用的"修改密码"流程
+static void doChangePassword(User& user) {
+    std::string oldPwd, newPwd;
+    std::cout << "旧密码："; std::cin >> oldPwd;
+    std::cout << "新密码："; std::cin >> newPwd;
+    if (changeSelfPassword(user, oldPwd, newPwd))
+        std::cout << "密码修改成功\n";
+    else
+        std::cout << "修改失败（旧密码错误或新密码不足 6 位）\n";
 }
 
+// 菜单主循环：直到用户选 0 退出登录
 void menuLoop(User& loginUser) {
     while (true) {
         showMenu(loginUser);
         std::cout << "\n请输入你的选择：";
         int select = readInt(0, 20);
+
         if (select == 0) {
             std::cout << "正在退出登录...\n";
             writeOperationLog(loginUser, "退出登录");
@@ -81,16 +83,7 @@ void menuLoop(User& loginUser) {
         if (loginUser.role == Role::student) {
             switch (select) {
             case 1: showSelfInfo(loginUser); break;
-            case 2: {
-                std::string oldPwd, newPwd;
-                std::cout << "旧密码："; std::cin >> oldPwd;
-                std::cout << "新密码："; std::cin >> newPwd;
-                if (changeSelfPassword(loginUser, oldPwd, newPwd))
-                    std::cout << "密码修改成功\n";
-                else
-                    std::cout << "修改失败（旧密码错误或新密码过短）\n";
-                break;
-            }
+            case 2: doChangePassword(loginUser); break;
             case 3: showLoginRecord(loginUser.account); break;
             case 4: studentQueryScores(loginUser); break;
             case 5: studentQueryStats(loginUser); break;
@@ -109,20 +102,11 @@ void menuLoop(User& loginUser) {
             case 7: teacherShowDistribution(loginUser); break;
             case 8: teacherClassStats(loginUser); break;
             case 9: teacherExportClass(loginUser); break;
-            case 10: {
-                std::string oldPwd, newPwd;
-                std::cout << "旧密码："; std::cin >> oldPwd;
-                std::cout << "新密码："; std::cin >> newPwd;
-                if (changeSelfPassword(loginUser, oldPwd, newPwd))
-                    std::cout << "密码修改成功\n";
-                else
-                    std::cout << "修改失败\n";
-                break;
-            }
+            case 10: doChangePassword(loginUser); break;
             default: std::cout << "无效选项\n";
             }
         }
-        else {
+        else {   // 管理员
             if (!isAdmin(loginUser)) { std::cout << "权限不足\n"; continue; }
             switch (select) {
             case 1: adminListAccounts(); break;
@@ -138,16 +122,7 @@ void menuLoop(User& loginUser) {
             case 11: adminCleanInvalidData(); break;
             case 12: adminBackup(); break;
             case 13: showAllOperationLogs(); break;
-            case 14: {
-                std::string oldPwd, newPwd;
-                std::cout << "旧密码："; std::cin >> oldPwd;
-                std::cout << "新密码："; std::cin >> newPwd;
-                if (changeSelfPassword(loginUser, oldPwd, newPwd))
-                    std::cout << "密码修改成功\n";
-                else
-                    std::cout << "修改失败\n";
-                break;
-            }
+            case 14: doChangePassword(loginUser); break;
             default: std::cout << "无效选项\n";
             }
         }

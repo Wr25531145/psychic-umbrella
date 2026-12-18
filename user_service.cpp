@@ -1,10 +1,15 @@
+// user_service.cpp —— 通用功能（个人信息/改密码）+ 学生业务（查成绩/统计/导出）
+
 #include "user_service.h"
 #include "storage.h"
 #include "role.h"
 #include "logger.h"
+#include "common.h"
 #include <fstream>
 #include <iostream>
 #include <iomanip>
+
+// ===== 通用功能 =====
 
 void showSelfInfo(const User& user) {
     std::cout << "\n===== 个人信息 =====\n"
@@ -18,6 +23,7 @@ void showSelfInfo(const User& user) {
         << "联系方式：" << user.phone << "\n";
 }
 
+// 改密码：同时改内存里的 user 和文件里的记录
 bool changeSelfPassword(User& user, const std::string& oldPwd, const std::string& newPwd) {
     if (user.password != oldPwd) return false;
     if (newPwd.size() < 6) {
@@ -26,9 +32,8 @@ bool changeSelfPassword(User& user, const std::string& oldPwd, const std::string
     }
     user.password = newPwd;
     auto allUsers = loadUsers();
-    for (auto& u : allUsers) {
-        if (u.account == user.account) { u.password = newPwd; break; }
-    }
+    int idx = findUserByAccount(allUsers, user.account);
+    if (idx != -1) allUsers[idx].password = newPwd;
     saveUsers(allUsers);
     writeOperationLog(user, "修改密码");
     return true;
@@ -42,73 +47,65 @@ bool isAdmin(const User& user) {
     return user.role == Role::admin;
 }
 
-// ============ 学生业务 ============
+// ===== 学生业务 =====
 
-// 内部：计算某学生的总分、平均分、绩点
-static void calcStudentStats(const std::vector<Score>& scores, const std::string& sid,
-    int& total, double& avg, double& gpa, int& cnt) {
-    total = 0; cnt = 0;
-    for (const auto& s : scores)
-        if (s.studentId == sid) { total += s.value; cnt++; }
-    avg = cnt > 0 ? total * 1.0 / cnt : 0;
-    gpa = avg < 60 ? 0 : (avg - 50) / 10.0;
+// 绩点：平均分低于 60 算 0，否则 (平均分-50)/10
+static double calcGPA(double avg) {
+    return avg < 60 ? 0 : (avg - 50) / 10.0;
 }
 
 void studentQueryScores(const User& user) {
     auto scores = loadScores();
     auto subjects = loadSubjects();
-    std::cout << "\n===== 个人成绩查询 =====\n";
-    std::cout << "学号：" << user.idNum << "  姓名：" << user.name << "\n";
+    std::cout << "\n===== 个人成绩查询 =====\n"
+        << "学号：" << user.idNum << "  姓名：" << user.name << "\n";
+
     int total = 0, cnt = 0;
     for (const auto& sub : subjects) {
-        int v = -1;
-        for (const auto& s : scores)
-            if (s.studentId == user.idNum && s.subject == sub) { v = s.value; break; }
+        int v = findScore(scores, user.idNum, sub);
         std::cout << "  " << sub << "：" << (v == -1 ? "未录入" : std::to_string(v)) << "\n";
         if (v != -1) { total += v; cnt++; }
     }
     std::cout << "总分：" << total << "  平均分："
         << std::fixed << std::setprecision(2)
-        << (cnt > 0 ? total * 1.0 / cnt : 0) << "\n";
+        << (cnt > 0 ? (double)total / cnt : 0) << "\n";
 }
 
+// 学业统计：总分、平均分、绩点、班级排名
 void studentQueryStats(const User& user) {
     auto users = loadUsers();
     auto scores = loadScores();
     auto subjects = loadSubjects();
 
-    int total, cnt; double avg, gpa;
-    calcStudentStats(scores, user.idNum, total, avg, gpa, cnt);
+    int total = 0, cnt = 0;
+    double avg = 0;
+    calcTotalAvg(scores, user.idNum, total, avg, cnt);
 
-    // 计算班级总分排名
+    // 班级总分排名：数比自己总分高的人数
     int rankTotal = 1;
     for (const auto& u : users) {
         if (u.role != Role::student || u.className != user.className) continue;
         if (u.idNum == user.idNum) continue;
-        int t = 0;
-        for (const auto& s : scores) if (s.studentId == u.idNum) t += s.value;
-        if (t > total) rankTotal++;
+        int otherTotal = 0, otherCnt = 0;
+        double otherAvg = 0;
+        calcTotalAvg(scores, u.idNum, otherTotal, otherAvg, otherCnt);
+        if (otherTotal > total) rankTotal++;
     }
 
-    std::cout << "\n===== 学业统计 =====\n";
-    std::cout << "学号：" << user.idNum << "  姓名：" << user.name << "\n";
-    std::cout << "总分：" << total << "  平均分："
-        << std::fixed << std::setprecision(2) << avg << "\n";
-    std::cout << "绩点：" << gpa << "\n";
-    std::cout << "班级总分排名：第 " << rankTotal << " 名\n";
+    std::cout << "\n===== 学业统计 =====\n"
+        << "学号：" << user.idNum << "  姓名：" << user.name << "\n"
+        << "总分：" << total << "  平均分：" << std::fixed << std::setprecision(2) << avg << "\n"
+        << "绩点：" << calcGPA(avg) << "\n"
+        << "班级总分排名：第 " << rankTotal << " 名\n";
 
-    // 单科排名
     for (const auto& sub : subjects) {
-        int myScore = -1;
-        for (const auto& s : scores)
-            if (s.studentId == user.idNum && s.subject == sub) { myScore = s.value; break; }
+        int myScore = findScore(scores, user.idNum, sub);
         if (myScore == -1) continue;
         int rank = 1;
         for (const auto& u : users) {
             if (u.role != Role::student || u.className != user.className) continue;
             if (u.idNum == user.idNum) continue;
-            for (const auto& s : scores)
-                if (s.studentId == u.idNum && s.subject == sub && s.value > myScore) rank++;
+            if (findScore(scores, u.idNum, sub) > myScore) rank++;
         }
         std::cout << "  " << sub << " 班级排名：第 " << rank << " 名\n";
     }
@@ -125,15 +122,13 @@ void studentExportReport(const User& user) {
         << "  班级：" << user.className << "\n";
     int total = 0, cnt = 0;
     for (const auto& sub : subjects) {
-        int v = -1;
-        for (const auto& s : scores)
-            if (s.studentId == user.idNum && s.subject == sub) { v = s.value; break; }
+        int v = findScore(scores, user.idNum, sub);
         f << sub << "：" << (v == -1 ? 0 : v) << "\n";
         if (v != -1) { total += v; cnt++; }
     }
     f << "总分：" << total << "  平均分："
         << std::fixed << std::setprecision(2)
-        << (cnt > 0 ? total * 1.0 / cnt : 0) << "\n";
+        << (cnt > 0 ? (double)total / cnt : 0) << "\n";
     f.close();
     std::cout << "个人成绩单已导出：" << fileName << "\n";
 }
